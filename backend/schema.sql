@@ -1,57 +1,81 @@
--- LearnLynk Tech Test - Task 1: Schema
--- Fill in the definitions for leads, applications, tasks as per README.
+CREATE TABLE public.leads (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  owner_id uuid NOT NULL,
+  name text NOT NULL,
+  email text NOT NULL,
+  phone text NOT NULL,
+  stage text NOT NULL DEFAULT 'new',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
 
-create extension if not exists "pgcrypto";
+  CONSTRAINT leads_email_unique UNIQUE (email),
+  CONSTRAINT leads_phone_unique UNIQUE (phone),
 
--- Leads table
-create table if not exists public.leads (
-  id uuid primary key default gen_random_uuid(),
-  tenant_id uuid not null,
-  owner_id uuid not null,
-  email text,
-  phone text,
-  full_name text,
-  stage text not null default 'new',
-  source text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  CONSTRAINT leads_tenant_id_fkey 
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) 
+    ON UPDATE CASCADE ON DELETE CASCADE,
+
+  CONSTRAINT leads_owner_id_fkey 
+    FOREIGN KEY (owner_id) REFERENCES owners(id) 
+    ON UPDATE CASCADE ON DELETE CASCADE
 );
 
--- TODO: add useful indexes for leads:
--- - by tenant_id, owner_id, stage, created_at
+CREATE TABLE public.applications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  lead_id uuid NOT NULL,
+  tenant_id uuid NOT NULL,
+  status text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
 
+  CONSTRAINT applications_lead_id_unique UNIQUE (lead_id),
 
--- Applications table
-create table if not exists public.applications (
-  id uuid primary key default gen_random_uuid(),
-  tenant_id uuid not null,
-  lead_id uuid not null references public.leads(id) on delete cascade,
-  program_id uuid,
-  intake_id uuid,
-  stage text not null default 'inquiry',
-  status text not null default 'open',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  CONSTRAINT applications_lead_id_fkey 
+    FOREIGN KEY (lead_id) REFERENCES leads(id) 
+    ON UPDATE CASCADE ON DELETE CASCADE,
+
+  CONSTRAINT applications_tenant_id_fkey 
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id) 
+    ON UPDATE CASCADE ON DELETE CASCADE
 );
 
--- TODO: add useful indexes for applications:
--- - by tenant_id, lead_id, stage
+CREATE TABLE public.tasks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  related_id uuid NOT NULL,
+  tenant_id uuid NOT NULL,
+  type text NOT NULL,
+  description text NOT NULL,
+  due_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  title text NOT NULL DEFAULT 'Task Title',
+  status text NOT NULL DEFAULT 'pending',
 
+  CONSTRAINT tasks_type_check CHECK (type IN ('call', 'email', 'review')),
 
--- Tasks table
-create table if not exists public.tasks (
-  id uuid primary key default gen_random_uuid(),
-  tenant_id uuid not null,
-  application_id uuid not null references public.applications(id) on delete cascade,
-  title text,
-  type text not null,
-  status text not null default 'open',
-  due_at timestamptz not null,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  CONSTRAINT tasks_due_after_created_check CHECK (due_at >= created_at),
+
+  CONSTRAINT tasks_related_id_fkey 
+    FOREIGN KEY (related_id) REFERENCES applications(id)
+    ON UPDATE CASCADE ON DELETE CASCADE,
+
+  CONSTRAINT tasks_tenant_id_fkey 
+    FOREIGN KEY (tenant_id) REFERENCES tenants(id)
+    ON UPDATE CASCADE ON DELETE CASCADE
 );
 
--- TODO:
--- - add check constraint for type in ('call','email','review')
--- - add constraint that due_at >= created_at
--- - add indexes for tasks due today by tenant_id, due_at, status
+
+
+CREATE INDEX leads_tenant_idx ON public.leads (tenant_id);
+CREATE INDEX leads_owner_idx ON public.leads (owner_id);
+
+CREATE INDEX applications_tenant_idx ON public.applications (tenant_id);
+CREATE INDEX applications_status_idx ON public.applications (status);
+
+CREATE INDEX tasks_tenant_idx ON public.tasks (tenant_id);
+CREATE INDEX tasks_due_at_idx ON public.tasks (due_at);
+CREATE INDEX tasks_status_idx ON public.tasks (status);
+
+CREATE INDEX tasks_today_fast_idx 
+  ON public.tasks (tenant_id, due_at, status);
